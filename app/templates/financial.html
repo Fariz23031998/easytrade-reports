@@ -79,5 +79,26 @@
 
 {{ cp_table("vendors", "Поставщики", r.vendors, r.vendors_total, "Получено товара (закупки − возвраты)", "Оплачено (нетто)") }}
 {{ cp_table("customers", "Покупатели", r.customers, r.customers_total, "Отгружено (продажи − возвраты)", "Получено оплат (нетто)") }}
+
+<details open>
+  <summary>Платежи по типам операций за период {{ p.start.strftime('%d.%m.%Y') }} – {{ p.end.strftime('%d.%m.%Y') }} ({{ r.payment_types | length }})</summary>
+  <div style="margin:6px 0">Поиск: <input data-filter="payment_types" size="25" placeholder="код или название"></div>
+  <div class="wrap">
+  <table class="data sortable" id="payment_types">
+    <thead>
+      <tr><th>Код</th><th>Тип операции</th><th>Счёт</th><th>Статья</th><th>Кол-во платежей</th>
+          <th class="sep">Поступления</th><th class="sep">Выплаты</th><th class="sep">Нетто (поступления − выплаты)</th></tr>
+    </thead>
+    <tbody>
+    {% for t in r.payment_types %}
+      <tr><td class="n" data-v="{{ t.code }}">{{ t.code }}</td><td>{{ t.name }}</td><td>{{ t.account }}</td><td>{{ t.kind }}</td>
+          <td class="n" data-v="{{ t.count }}">{{ t.count }}</td>{{ money_sep(t.income) }}{{ money_sep(t.expense) }}{{ money_sep(t.net) }}</tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr class="total"><td>ИТОГО</td><td></td><td></td><td></td><td class="n">{{ r.payment_types_total.count }}</td>
+      {{ money_sep(r.payment_types_total.income) }}{{ money_sep(r.payment_types_total.expense) }}{{ money_sep(r.payment_types_total.net) }}</tr></tfoot>
+  </table>
+  </div>
+</details>
 {% endif %}
 {% endblock %}

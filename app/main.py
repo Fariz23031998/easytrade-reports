@@ -455,4 +455,9 @@ def financial_export(request: Request):
                      r["vendors_total"], titles)
     _financial_sheet(wb.create_sheet("Покупатели"), cp_info + [info[3]], financial.CUSTOMER_COLUMNS, r["customers"],
                      r["customers_total"], titles)
+    ws = wb.create_sheet("Платежи по типам")
+    nxt = excel.add_info(ws, info[:3] + [("Платежи", "проведённые, по pmt_operation_type за период")])
+    excel.add_table(ws, financial.PAYMENT_TYPE_COLUMNS, r["payment_types"], start_row=nxt,
+                    totals=r["payment_types_total"])
+    ws.column_dimensions["C"].width = 38
     return xlsx_response(wb, f"Финансовый_отчёт_{p['start']:%Y%m%d}_{p['end']:%Y%m%d}.xlsx")

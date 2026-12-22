@@ -18,6 +18,7 @@ ACCOUNT_LABELS = {1: "Основной счет (безнал. / карта)", 2
                   3: "Бонусный счет"}
 CP_FILTERS = {"nonzero": "ненулевые", "positive": "плюс (нам должны)", "negative": "минус (мы должны)", "all": "все"}
 EPS = 1e-6
+TRANSFER_TYPE = 10001
 
 CUST_ACCRUED = """
     SELECT s.sls_customer k,
@@ -86,6 +87,18 @@ ACCOUNTS = """
     GROUP BY a.acct2_id, a.acct2_name
     ORDER BY a.acct2_id
 """
+PAYMENT_TYPES = """
+    SELECT pm.pmt_operation_type k, t.oprt_name name, t.oprt_type kind,
+           pm.pmt_account acc_id, a.acct2_name acc_name, COUNT(*) n,
+           SUM(IF(pm.pmt_positive = 1, pm.pmt_value, 0)) inc,
+           SUM(IF(pm.pmt_positive = 0, pm.pmt_value, 0)) outg
+    FROM doc_payments pm
+    LEFT JOIN operations_types t ON t.oprt_id = pm.pmt_operation_type
+    LEFT JOIN dir_accounts_2 a ON a.acct2_id = pm.pmt_account
+    WHERE pm.pmt_performed = 1 AND pm.pmt_datetime0 >= %s AND pm.pmt_datetime0 <= %s
+    GROUP BY pm.pmt_operation_type, t.oprt_name, t.oprt_type, pm.pmt_account, a.acct2_name
+    ORDER BY pm.pmt_operation_type, pm.pmt_account
+"""
 
 VENDOR_COLUMNS = [
     ("name", "Поставщик", "t"),
@@ -102,6 +115,16 @@ CUSTOMER_COLUMNS = [
     ("diff", "Изменение", "m"),
     ("goods", "Отгружено (продажи − возвраты)", "m"),
     ("paid", "Получено оплат (нетто)", "m"),
+]
+PAYMENT_TYPE_COLUMNS = [
+    ("code", "Код", "i"),
+    ("name", "Тип операции", "t"),
+    ("account", "Счёт", "t"),
+    ("kind", "Статья", "t"),
+    ("count", "Кол-во платежей", "i"),
+    ("income", "Поступления", "m"),
+    ("expense", "Выплаты", "m"),
+    ("net", "Нетто (поступления − выплаты)", "m"),
 ]
 SUMMARY_COLUMNS = [
     ("title", "Статья", "t"),
@@ -173,6 +196,28 @@ def cp_totals(rows):
     return {k: sum(r[k] for r in rows) for k in ("open", "close", "diff", "goods", "paid")}
 
 
+def payment_type_rows(cur, open_dt, close_dt):
+    cur.execute(PAYMENT_TYPES, (open_dt, close_dt))
+    out = []
+    for r in cur.fetchall():
+        inc, outg = float(r["inc"] or 0), float(r["outg"] or 0)
+        # oprt_type marks income / expense only for user items (>= 10002); lower codes are documents and transfers
+        if r["k"] < 10000:
+            kind = "Документ"
+        elif r["k"] == TRANSFER_TYPE:
+            kind = "Перевод"
+        else:
+            kind = {"1": "Доход", "0": "Расход"}.get(str(r["kind"]), "")
+        account = ACCOUNT_LABELS.get(r["acc_id"]) or r["acc_name"] or f"#{r['acc_id']}"
+        out.append(dict(code=r["k"], name=(r["name"] or "").strip() or f"#{r['k']}", account=account, kind=kind,
+                        count=int(r["n"]), income=inc, expense=outg, net=inc - outg))
+    return out
+
+
+def payment_type_totals(rows):
+    return {k: sum(r[k] for r in rows) for k in ("count", "income", "expense", "net")}
+
+
 def split(rows):
     """Net, positive and negative parts at opening and closing."""
     def part(key, f):
@@ -215,6 +260,7 @@ def calculate(ds, date_from, date_to, include_deleted=False, cp_filter="nonzero"
             cur.execute(ACCOUNTS, (open_dt, close_dt))
             accounts = [(ACCOUNT_LABELS.get(r["acct2_id"], r["acct2_name"]), float(r["o"] or 0), float(r["c"] or 0))
                         for r in cur.fetchall()]
+            pay_types = payment_type_rows(cur, open_dt, close_dt)
             c_acc = _map(cur, CUST_ACCRUED, (open_dt, obj, close_dt))
             c_paid = _map(cur, CUST_PAID, (open_dt, obj, close_dt))
             v_pur = _map(cur, VEN_PURCHASES, (date_from, obj, date_to))
@@ -236,4 +282,5 @@ def calculate(ds, date_from, date_to, include_deleted=False, cp_filter="nonzero"
     return dict(summary=summary, total=total, customers=c_shown, vendors=v_shown,
                 customers_total=cp_totals(c_shown), vendors_total=cp_totals(v_shown),
                 customers_all_total=cp_totals(customers), vendors_all_total=cp_totals(vendors),
+                payment_types=pay_types, payment_types_total=payment_type_totals(pay_types),
                 open_dt=open_dt, close_dt=close_dt)

@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Операции{% endblock %}
+{% block dbinfo %}{{ database }}{% endblock %}
+{% block content %}
+<h2>Операции</h2>
+<form class="params" method="get" action="/operations">
+  <label>Дата с <input type="date" name="date_from" value="{{ p.start.isoformat() }}"></label>
+  <label>Дата по <input type="date" name="date_to" value="{{ p.end.isoformat() }}"></label>
+  {% with object_id=p.object_id, codes_text=p.codes_text, group_id=p.group_id %}{% include "_db_object.html" %}{% endwith %}
+  <label>Направление
+    <select name="direction">
+      {% for k, v in directions.items() %}<option value="{{ k }}" {% if k == p.direction %}selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>№ документа <input name="doc" value="{{ p.doc or '' }}" size="8"></label>
+  <label>Покупатель
+    <select name="customer">
+      <option value="">все</option>
+      {% for c in customers %}<option value="{{ c.cstm_id }}" {% if c.cstm_id == p.customer %}selected{% endif %}>{{ c.cstm_name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Поставщик
+    <select name="vendor">
+      <option value="">все</option>
+      {% for v in vendors %}<option value="{{ v.ven_id }}" {% if v.ven_id == p.vendor %}selected{% endif %}>{{ v.ven_company_name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="inline"><input type="checkbox" name="include_deleted" value="1" {% if p.include_deleted %}checked{% endif %}>
+    удалённые товары</label>
+  <div style="flex-basis:100%;display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:#555">
+    Типы:
+    {% for k, v in type_names.items() %}
+    <label class="inline"><input type="checkbox" name="type" value="{{ k }}" {% if k in p.types %}checked{% endif %}> {{ v }}</label>
+    {% endfor %}
+  </div>
+  <button type="submit">Сформировать</button>
+</form>
+
+{% if rows is not none %}
+<div class="kpis">
+  <div class="kpi"><div class="l">Операций</div><div class="v">{{ kpi.count | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Приход кол-во</div><div class="v">{{ totals.in_q | num(3) }}</div></div>
+  <div class="kpi"><div class="l">Расход кол-во</div><div class="v">{{ totals.out_q | num(3) }}</div></div>
+  <div class="kpi"><div class="l">Приход по себест.</div><div class="v">{{ kpi.in_cost | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Расход по себест.</div><div class="v">{{ kpi.out_cost | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Приход по цене</div><div class="v">{{ kpi.in_price | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Расход по цене</div><div class="v">{{ kpi.out_price | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Всего по цене</div><div class="v">{{ totals.price_sum | num(0) }}</div></div>
+  {% for name, n in kpi.by_type.most_common() %}
+  <div class="kpi"><div class="l">{{ name }}</div><div class="v">{{ n | num(0) }}</div></div>
+  {% endfor %}
+</div>
+<p style="font-size:12px;color:#555">Только проведённые операции (закупки из удалённых документов не показываются).
+  Суммы по строкам — без знака; приход и расход разнесены по колонкам кол-ва. Себестоимость из базы (oap_cost).</p>
+<div class="box">
+  Операции за {{ p.start.strftime('%d.%m.%Y') }} – {{ p.end.strftime('%d.%m.%Y') }}.
+  Данные загружены {{ loaded_at.strftime('%d.%m.%Y %H:%M:%S') }}.
+  &nbsp; <a class="button" href="/operations/export?{{ query }}">Скачать Excel</a>
+  &nbsp; Фильтр (на странице): <input id="filter" size="25" placeholder="поиск">
+</div>
+{% macro pager() %}
+<div style="font-size:13px;margin:6px 0">
+  {% if kpi.count %}Строки {{ first }}–{{ last }} из {{ kpi.count }}.{% else %}Операций не найдено.{% endif %}
+  {% if pages > 1 %}
+  &nbsp; Страница {{ page }} из {{ pages }}
+  {% if page > 1 %}&nbsp; <a href="/operations?{{ query }}&page=1">« первая</a>
+    &nbsp; <a href="/operations?{{ query }}&page={{ page - 1 }}">‹ назад</a>{% endif %}
+  {% if page < pages %}&nbsp; <a href="/operations?{{ query }}&page={{ page + 1 }}">вперёд ›</a>
+    &nbsp; <a href="/operations?{{ query }}&page={{ pages }}">последняя »</a>{% endif %}
+  {% endif %}
+</div>
+{% endmacro %}
+{{ pager() }}
+<div class="wrap">
+<table class="data sortable">
+  <thead><tr>{% for key, title, kind in columns %}<th>{{ title }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+    {% for key, title, kind in columns %}
+      {% set v = r[key] %}
+      {% if kind == 't' %}<td>{{ v if v is not none else '' }}</td>
+      {% elif kind == 'd' %}<td data-v="{{ v.isoformat() }}">{{ v.strftime('%d.%m.%Y') }}</td>
+      {% elif kind == 'i' %}<td class="n" data-v="{{ v }}">{{ v or '' }}</td>
+      {% else %}<td class="n{% if v is not none and v < 0 %} neg{% endif %}" data-v="{{ v if v is not none else '' }}">{{ v | num(3 if kind == 'q' else 2) }}</td>{% endif %}
+    {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr class="total">
+    {% for key, title, kind in columns %}
+      {% if loop.first %}<td>ИТОГО</td>{% elif key in totals %}<td class="n">{{ totals[key] | num(3 if kind == 'q' else 2) }}</td>
+      {% else %}<td></td>{% endif %}
+    {% endfor %}
+  </tr></tfoot>
+</table>
+</div>
+{{ pager() }}
+{% endif %}
+{% endblock %}

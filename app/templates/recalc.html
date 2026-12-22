@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Пересчёт себестоимости{% endblock %}
+{% block dbinfo %}{{ database }}{% endblock %}
+{% block content %}
+<h2>Пересчёт себестоимости операций</h2>
+
+<form class="params" method="post" action="/recalc/preview">
+  <label>Режим
+    <select name="mode" onchange="document.getElementById('period').style.display = this.value == 'period' ? 'contents' : 'none'">
+      <option value="all" {% if not pv or pv.mode == 'all' %}selected{% endif %}>вся история</option>
+      <option value="period" {% if pv and pv.mode == 'period' %}selected{% endif %}>период</option>
+    </select>
+  </label>
+  <span id="period" style="display: {{ 'contents' if pv and pv.mode == 'period' else 'none' }}">
+    <label>Дата с <input type="date" name="date_from" value="{{ pv.start.isoformat() if pv and pv.start }}"></label>
+    <label>Дата по <input type="date" name="date_to" value="{{ pv.end.isoformat() if pv and pv.end }}"></label>
+  </span>
+  {% with object_id=(pv.object_id if pv else 1), codes_text=(pv.codes | sort | join(', ') if pv else ''), group_id=(pv.group_id if pv else none) %}{% include "_db_object.html" %}{% endwith %}
+  <button type="submit">Предпросмотр (ничего не пишет)</button>
+</form>
+<p style="font-size: 12px; color: #555">Пересчёт идёт по всей истории товара; в режиме «период» записываются только операции
+с датой внутри периода. Себестоимость закупок и занесений не меняется; возвраты от покупателей
+пересчитываются по средней себестоимости на момент возврата.
+<code>dir_avg_cost</code> обновляется только в режиме «вся история» или если период заканчивается сегодня или позже.</p>
+
+{% if error %}<div class="box err"><b>Не применено:</b> {{ error }}</div>{% endif %}
+{% if result %}
+<div class="box ok">
+  <b>Применено.</b> Обновлено операций: {{ result.ops | num(0) }}, строк dir_avg_cost: {{ result.avg | num(0) }}
+  ({{ result.seconds | num(1) }} с).<br>
+  Резервная копия: <code>{{ result.backup }}</code><br>
+  Журнал: <code>{{ result.log }}</code><br>
+  Откат (в папке <code>C:\projects\easytrade-reports</code>, кассы закрыты): <code>{{ result.restore }}</code>
+</div>
+{% endif %}
+
+{% if pv %}
+<div class="box">
+  <h3>Предпросмотр {{ pv.id }} {% if pv.applied %}<span style="color: #2e7d32">(применён {{ pv.applied }})</span>{% endif %}</h3>
+  <dl class="kv">
+    <dt>База / объект</dt><dd>{{ pv.database }} / {{ pv.object_id }}</dd>
+    <dt>Диапазон</dt><dd>{{ pv.describe_range() }}</dd>
+    <dt>Товаров с изменениями</dt><dd>{{ pv.totals.goods | num(0) }}</dd>
+    <dt>Изменится операций</dt><dd>{{ pv.totals.operations | num(0) }} (продаж {{ pv.totals.sales | num(0) }},
+      возвратов от покупателей {{ pv.totals.returns | default(0) | num(0) }})</dd>
+    <dt>Себестоимость продаж в диапазоне</dt>
+    <dd>было {{ pv.totals.cogs_old | num(0) }} → станет {{ pv.totals.cogs_new | num(0) }}
+      (разница {{ pv.totals.cogs_diff | num(0) }})</dd>
+    <dt>Разница всех расходных операций</dt><dd>{{ pv.totals.out_diff | num(0) }}</dd>
+    <dt>Разница возвратов от покупателей</dt><dd>{{ pv.totals.ret_diff | default(0) | num(0) }}</dd>
+    <dt>dir_avg_cost</dt>
+    <dd>{% if pv.update_avg %}изменится строк: {{ pv.totals.avg_changes | num(0) }}{% else %}не обновляется (период закончился в прошлом){% endif %}
+      {% if pv.missing_avg %}; у {{ pv.missing_avg }} товаров нет строки в dir_avg_cost (не создаются){% endif %}</dd>
+  </dl>
+  <p><a class="button" href="/recalc/download/{{ pv.id }}">Скачать Excel с разницей</a></p>
+
+  {% if not pv.applied and (pv.totals.operations or pv.totals.avg_changes) %}
+  <div class="box warn">
+    <b>Запись в базу {{ pv.database }}.</b> Закройте кассы EasyTrade. Перед записью будет сделана резервная копия
+    <code>operations_additional_prop</code> и <code>dir_avg_cost</code>; запись одной транзакцией.
+    {% if pv.database == default_db %}<br><b>Это рабочая база.</b> Рекомендуется сначала проверить на копии
+    (<code>python tools.py clone-test-db</code>).{% endif %}
+    <form method="post" action="/recalc/apply" style="margin-top: 8px"
+          onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Выполняется…'">
+      <input type="hidden" name="preview_id" value="{{ pv.id }}">
+      Введите <b>APPLY</b>: <input name="confirm" size="8" autocomplete="off">
+      <button class="danger" type="submit">Применить</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+
+{% if pv.goods %}
+<div class="box">Товары (по модулю разницы, первые 500). Фильтр: <input id="filter" size="25"></div>
+<div class="wrap">
+<table class="data sortable">
+  <thead><tr><th>Код</th><th>Наименование</th><th>Изменено операций</th><th>Себест. продаж было</th>
+    <th>стало</th><th>Разница продаж</th><th>Разница всех расходов</th><th>Разница возвратов</th><th>dir_avg_cost было</th>
+    <th>Средняя (расчёт)</th><th>Остаток</th></tr></thead>
+  <tbody>
+  {% for s in pv.goods[:500] %}
+    <tr><td>{{ s.code }}</td><td>{{ s.name }}</td><td class="n">{{ s.changed }}</td>
+      <td class="n" data-v="{{ s.cogs_old }}">{{ s.cogs_old | num }}</td><td class="n" data-v="{{ s.cogs_new }}">{{ s.cogs_new | num }}</td>
+      <td class="n" data-v="{{ s.cogs_diff }}">{{ s.cogs_diff | num }}</td><td class="n" data-v="{{ s.out_diff }}">{{ s.out_diff | num }}</td>
+      <td class="n" data-v="{{ s.ret_diff | default(0) }}">{{ s.ret_diff | default(0) | num }}</td>
+      <td class="n" data-v="{{ s.avg_old }}">{{ s.avg_old | num }}</td><td class="n" data-v="{{ s.avg_new }}">{{ s.avg_new | num }}</td>
+      <td class="n" data-v="{{ s.stock }}">{{ s.stock | num(3) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

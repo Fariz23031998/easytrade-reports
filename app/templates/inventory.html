@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Остатки{% endblock %}
+{% block dbinfo %}{{ database }}{% endblock %}
+{% block content %}
+<h2>Остатки товаров на дату и время</h2>
+<form class="params" method="get" action="/inventory">
+  <label>Дата <input type="date" name="as_of_date" value="{{ p.as_of_date.isoformat() }}"></label>
+  <label>Время <input type="time" step="1" name="as_of_time" value="{{ p.as_of_time.strftime('%H:%M:%S') }}"></label>
+  {% with object_id=p.object_id, codes_text=p.codes_text, group_id=p.group_id %}{% include "_db_object.html" %}{% endwith %}
+  <label>Остатки
+    <select name="stock_filter">
+      {% for k, v in filters.items() %}<option value="{{ k }}" {% if k == p.stock_filter %}selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="inline"><input type="checkbox" name="include_deleted" value="1" {% if p.include_deleted %}checked{% endif %}>
+    удалённые товары</label>
+  <button type="submit">Сформировать</button>
+</form>
+<p style="font-size:12px;color:#555">Количество и скользящая средняя себестоимость считаются по проведённым операциям
+  с датой и временем не позже выбранных (таблица <code>dir_good_remainders</code> не используется).
+  Розничная цена — действовавшая на этот момент (текущая цена, откатанная по журналу изменений цен).</p>
+
+{% if rows is not none %}
+<div class="kpis">
+  <div class="kpi"><div class="l">Товаров</div><div class="v">{{ kpi.count | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Сумма себестоимости</div><div class="v">{{ kpi.cost_sum | num(0) }}</div></div>
+  <div class="kpi"><div class="l">в т.ч. положительные остатки</div><div class="v">{{ kpi.pos_cost_sum | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Отрицательные остатки ({{ kpi.neg_count }} шт.)</div><div class="v">{{ kpi.neg_cost_sum | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Сумма в рознице</div><div class="v">{{ kpi.retail_sum | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Наценка</div><div class="v">{{ kpi.markup_sum | num(0) }}</div></div>
+</div>
+<div class="box">
+  Остатки на <b>{{ p.as_of_date.strftime('%d.%m.%Y') }} {{ p.as_of_time.strftime('%H:%M:%S') }}</b>.
+  Данные загружены {{ loaded_at.strftime('%d.%m.%Y %H:%M:%S') }}.
+  &nbsp; <a class="button" href="/inventory/export?{{ query }}">Скачать Excel</a>
+  &nbsp; Фильтр: <input id="filter" size="25" placeholder="код или название">
+</div>
+<div class="wrap">
+<table class="data sortable">
+  <thead><tr>{% for key, title, kind in columns %}<th>{{ title }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+    {% for key, title, kind in columns %}
+      {% if kind == 't' %}<td>{{ r[key] }}</td>
+      {% else %}<td class="n{% if r[key] is not none and r[key] < 0 %} neg{% endif %}" data-v="{{ r[key] if r[key] is not none else '' }}">{{ r[key] | num(3 if kind == 'q' else 2) }}</td>{% endif %}
+    {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr class="total">
+    {% for key, title, kind in columns %}
+      {% if loop.first %}<td>ИТОГО</td>{% elif kind == 't' %}<td></td>
+      {% else %}<td class="n">{{ totals[key] | num(3 if kind == 'q' else 2) if key in totals else '' }}</td>{% endif %}
+    {% endfor %}
+  </tr></tfoot>
+</table>
+</div>
+{% endif %}
+{% endblock %}

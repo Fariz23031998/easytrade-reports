@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}ОСВ{% endblock %}
+{% block dbinfo %}{{ database }}{% endblock %}
+{% block content %}
+<h2>ОСВ</h2>
+<form class="params" method="get" action="/osv">
+  <label>Дата с <input type="date" name="date_from" value="{{ p.start.isoformat() }}"></label>
+  <label>Дата по <input type="date" name="date_to" value="{{ p.end.isoformat() }}"></label>
+  {% with object_id=p.object_id, codes_text=p.codes_text, group_id=p.group_id %}{% include "_db_object.html" %}{% endwith %}
+  <label class="inline"><input type="checkbox" name="use_new" value="1" {% if p.use_new %}checked{% endif %}>
+    пересчитанная себестоимость (предпросмотр, не сохраняется)</label>
+  <label class="inline"><input type="checkbox" name="include_deleted" value="1" {% if p.include_deleted %}checked{% endif %}>
+    удалённые товары</label>
+  <button type="submit">Сформировать</button>
+</form>
+
+{% if rows is not none %}
+<div class="box">
+  Товаров: <b>{{ rows | length }}</b>.
+  Сумма на начало <b>{{ totals.open_v | num(0) }}</b>, на конец <b>{{ totals.close_v | num(0) }}</b>,
+  продажи <b>{{ totals.revenue | num(0) }}</b>, себестоимость продаж <b>{{ totals.cogs | num(0) }}</b>,
+  валовая прибыль <b>{{ totals.profit | num(0) }}</b>, проверка <b>{{ totals.check | num(0) }}</b>.
+  Данные загружены {{ loaded_at.strftime('%d.%m.%Y %H:%M:%S') }}.
+  &nbsp; <a class="button" href="/osv/export?{{ query }}">Скачать Excel</a>
+  &nbsp; Фильтр: <input id="filter" size="25" placeholder="код или название">
+</div>
+<div class="wrap">
+<table class="data sortable">
+  <thead><tr>{% for key, title, kind in columns %}<th>{{ title }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+    {% for key, title, kind in columns %}
+      {% if kind == 't' %}<td>{{ r[key] }}</td>
+      {% else %}<td class="n{% if key == 'check' and (r[key] > 1 or r[key] < -1) %} bad{% endif %}" data-v="{{ r[key] }}">{{ r[key] | num(3 if kind == 'q' else 2) }}</td>{% endif %}
+    {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr class="total">
+    {% for key, title, kind in columns %}
+      {% if loop.first %}<td>ИТОГО</td>{% elif kind == 't' %}<td></td>
+      {% else %}<td class="n">{{ totals[key] | num(3 if kind == 'q' else 2) if key in totals else '' }}</td>{% endif %}
+    {% endfor %}
+  </tr></tfoot>
+</table>
+</div>
+{% endif %}
+{% endblock %}

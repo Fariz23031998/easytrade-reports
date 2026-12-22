@@ -1,0 +1,19 @@
+<label>База
+  <select name="database">
+    {% for d in databases %}<option value="{{ d }}" {% if d == database %}selected{% endif %}>{{ d }}</option>{% endfor %}
+  </select>
+</label>
+<label>Объект
+  <select name="object">
+    {% for o in objects %}<option value="{{ o.obj_id }}" {% if o.obj_id == object_id %}selected{% endif %}>{{ o.obj_name }}</option>{% endfor %}
+  </select>
+</label>
+<label>Коды товаров (через запятую)
+  <input name="codes" value="{{ codes_text or '' }}" size="18">
+</label>
+<label>Группа
+  <select name="group">
+    <option value="">все</option>
+    {% for g in groups %}<option value="{{ g.grp_id }}" {% if g.grp_id == group_id %}selected{% endif %}>{{ g.grp_name }}</option>{% endfor %}
+  </select>
+</label>

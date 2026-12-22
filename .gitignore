@@ -1,0 +1,14 @@
+# credentials
+.env
+
+# business data and generated files (database dumps, reports, logs)
+backups/
+exports/
+logs/
+
+# python
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

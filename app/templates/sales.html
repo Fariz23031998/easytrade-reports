@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Продажи{% endblock %}
+{% block dbinfo %}{{ database }}{% endblock %}
+{% block content %}
+<h2>Продажи</h2>
+<form class="params" method="get" action="/sales">
+  <label>Вид отчёта
+    <select name="view">
+      {% for k, v in views.items() %}<option value="{{ k }}" {% if k == p.view %}selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Дата с <input type="date" name="date_from" value="{{ p.start.isoformat() }}"></label>
+  <label>Дата по <input type="date" name="date_to" value="{{ p.end.isoformat() }}"></label>
+  {% with object_id=p.object_id, codes_text=p.codes_text, group_id=p.group_id %}{% include "_db_object.html" %}{% endwith %}
+  <label>Покупатель
+    <select name="customer">
+      <option value="">все</option>
+      {% for c in customers %}<option value="{{ c.cstm_id }}" {% if c.cstm_id == p.customer %}selected{% endif %}>{{ c.cstm_name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Статус (по чекам)
+    <select name="status">
+      <option value="">все</option>
+      {% for s in statuses %}<option value="{{ s.sords_id }}" {% if s.sords_id == p.status %}selected{% endif %}>{{ s.sords_name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="inline"><input type="checkbox" name="use_new" value="1" {% if p.use_new %}checked{% endif %}>
+    пересчитанная себестоимость (предпросмотр)</label>
+  <label class="inline"><input type="checkbox" name="include_deleted" value="1" {% if p.include_deleted %}checked{% endif %}>
+    удалённые товары</label>
+  <button type="submit">Сформировать</button>
+</form>
+
+{% if rows is not none %}
+<div class="kpis">
+  {% if p.view == 'receipt' %}
+  <div class="kpi"><div class="l">Документов</div><div class="v">{{ rows | length }}</div></div>
+  <div class="kpi"><div class="l">Чистая выручка</div><div class="v">{{ totals.amount | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Оплачено (нетто)</div><div class="v">{{ totals.paid | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Долг по чекам</div><div class="v">{{ totals.debt | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Себестоимость</div><div class="v">{{ totals.cogs | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Валовая прибыль</div><div class="v">{{ totals.profit | num(0) }}</div></div>
+  {% else %}
+  <div class="kpi"><div class="l">Чистая выручка</div><div class="v">{{ totals.net_rev | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Чистая себестоимость</div><div class="v">{{ totals.net_cogs | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Валовая прибыль</div><div class="v">{{ totals.gross_profit | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Маржа</div><div class="v">{{ totals.margin_pct | num(2) }}{% if totals.margin_pct is not none %} %{% endif %}</div></div>
+  {% if p.view == 'day' %}
+  <div class="kpi"><div class="l">Чеков</div><div class="v">{{ totals.receipts | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Расходы</div><div class="v">{{ totals.expenses | num(0) }}</div></div>
+  <div class="kpi"><div class="l">Чистая прибыль</div><div class="v">{{ totals.net_profit | num(0) }}</div></div>
+  {% endif %}
+  {% endif %}
+</div>
+{% if p.view == 'day' and filtered %}
+<div class="box warn">Включён фильтр по товарам / группе / покупателю: операционные расходы общие для магазина и
+  по товарам не распределяются, поэтому здесь они <b>не учитываются (0)</b>, а «Чистая прибыль» = валовая прибыль.
+  Оплаты наличными / картой — по документам продаж (с учётом фильтра покупателя), без разбивки по товарам.</div>
+{% endif %}
+{% if p.view == 'receipt' %}
+<p style="font-size:12px;color:#555">Возвраты от покупателей показаны со знаком «−», поэтому итоги — это чистая
+  выручка, чистые оплаты, долг, себестоимость и валовая прибыль. «Оплачено» — все оплаты по документу.
+  {% if p.codes_text or p.group_id %}<b>При фильтре по товарам оплаты не показываются</b> (их нельзя разнести по позициям).{% endif %}</p>
+{% endif %}
+<div class="box">
+  {{ views[p.view] }} за {{ p.start.strftime('%d.%m.%Y') }} – {{ p.end.strftime('%d.%m.%Y') }}.
+  Себестоимость: {{ 'пересчитанная (не сохраняется)' if p.use_new else 'из базы (oap_cost)' }}.
+  Данные загружены {{ loaded_at.strftime('%d.%m.%Y %H:%M:%S') }}.
+  &nbsp; <a class="button" href="/sales/export?{{ query }}">Скачать Excel</a>
+  &nbsp; Фильтр: <input id="filter" size="25" placeholder="поиск">
+</div>
+<div class="wrap">
+<table class="data sortable">
+  <thead><tr>{% for key, title, kind in columns %}<th>{{ title }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+    {% for key, title, kind in columns %}
+      {% set v = r[key] %}
+      {% if kind == 't' %}<td>{{ v }}</td>
+      {% elif kind == 'd' %}<td data-v="{{ v.isoformat() }}">{{ v.strftime('%d.%m.%Y') }}</td>
+      {% elif kind == 'i' %}<td class="n" data-v="{{ v }}">{{ v }}</td>
+      {% else %}<td class="n{% if v is not none and v < 0 %} neg{% endif %}" data-v="{{ v if v is not none else '' }}">{{ v | num(3 if kind == 'q' else 2) }}</td>{% endif %}
+    {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr class="total">
+    {% for key, title, kind in columns %}
+      {% if loop.first %}<td>ИТОГО</td>{% elif kind in ('t', 'd') %}<td></td>
+      {% else %}<td class="n">{{ totals[key] | num(0 if kind == 'i' else (3 if kind == 'q' else 2)) if key in totals else '' }}</td>{% endif %}
+    {% endfor %}
+  </tr></tfoot>
+</table>
+</div>
+{% endif %}
+{% endblock %}

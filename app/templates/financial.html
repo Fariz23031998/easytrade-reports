@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Финансовый отчёт{% endblock %}
+{% block dbinfo %}{{ database }}{% endblock %}
+{% macro money(v) %}<td class="n{% if v is not none and v < 0 %} neg{% endif %}" data-v="{{ v if v is not none else '' }}">{{ v | num(2) }}</td>{% endmacro %}
+{% macro money_sep(v) %}<td class="n sep{% if v is not none and v < 0 %} neg{% endif %}" data-v="{{ v if v is not none else '' }}">{{ v | num(2) }}</td>{% endmacro %}
+{% macro cp_table(id, title, rows, total, goods_title, paid_title) %}
+<details open>
+  <summary>{{ title }} ({{ rows | length }})</summary>
+  <div style="margin:6px 0">Поиск: <input data-filter="{{ id }}" size="25" placeholder="название"></div>
+  <div class="wrap">
+  <table class="data sortable" id="{{ id }}">
+    <thead>
+      <tr><th class="grp"></th><th class="grp sep">{{ groups_titles[0] }}</th><th class="grp sep">{{ groups_titles[1] }}</th>
+          <th class="grp sep">{{ groups_titles[2] }}</th><th class="grp sep" colspan="2">Обороты за период</th></tr>
+      <tr><th>{{ title }}</th><th class="sep">Сальдо</th><th class="sep">Сальдо</th><th class="sep">Изменение</th>
+          <th class="sep">{{ goods_title }}</th><th>{{ paid_title }}</th></tr>
+    </thead>
+    <tbody>
+    {% for c in rows %}
+      <tr><td>{{ c.name }}</td>{{ money_sep(c.open) }}{{ money_sep(c.close) }}{{ money_sep(c.diff) }}{{ money_sep(c.goods) }}{{ money(c.paid) }}</tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr class="total"><td>ИТОГО</td>{{ money_sep(total.open) }}{{ money_sep(total.close) }}{{ money_sep(total.diff) }}{{ money_sep(total.goods) }}{{ money(total.paid) }}</tr></tfoot>
+  </table>
+  </div>
+</details>
+{% endmacro %}
+{% block content %}
+<h2>Финансовый отчёт</h2>
+<form class="params" method="get" action="/financial">
+  <label>Дата с <input type="date" name="date_from" value="{{ p.start.isoformat() }}"></label>
+  <label>Дата по <input type="date" name="date_to" value="{{ p.end.isoformat() }}"></label>
+  <label>База
+    <select name="database">
+      {% for d in databases %}<option value="{{ d }}" {% if d == database %}selected{% endif %}>{{ d }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Объект
+    <select name="object">
+      {% for o in objects %}<option value="{{ o.obj_id }}" {% if o.obj_id == p.object_id %}selected{% endif %}>{{ o.obj_name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Контрагенты (по сальдо на конец)
+    <select name="cp_filter">
+      {% for k, v in filters.items() %}<option value="{{ k }}" {% if k == p.cp_filter %}selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="inline"><input type="checkbox" name="include_deleted" value="1" {% if p.include_deleted %}checked{% endif %}>
+    удалённые товары</label>
+  <button type="submit">Сформировать</button>
+</form>
+<p style="font-size:12px;color:#555">
+  «На начало» — состояние до {{ p.start.strftime('%d.%m.%Y') }} 00:00, «на конец» — на {{ p.end.strftime('%d.%m.%Y') }} 23:59:59,
+  «изменение» = конец − начало. Товарные запасы = кол-во × скользящая средняя себестоимость по операциям.
+  Покупатели: <b>+</b> покупатель должен нам, <b>−</b> мы должны покупателю (переплата / аванс).
+  Поставщики: <b>+</b> поставщик должен нам (предоплата), <b>−</b> мы должны поставщику.
+  Строки «в т.ч.» справочные и в итог второй раз не входят.</p>
+
+{% if r is not none %}
+<div class="box">
+  Период {{ p.start.strftime('%d.%m.%Y') }} – {{ p.end.strftime('%d.%m.%Y') }}.
+  Данные загружены {{ loaded_at.strftime('%d.%m.%Y %H:%M:%S') }}.
+  &nbsp; <a class="button" href="/financial/export?{{ query }}">Скачать Excel</a>
+</div>
+<table class="data">
+  <thead>
+    <tr><th class="grp"></th><th class="grp sep">{{ groups_titles[0] }}</th><th class="grp sep">{{ groups_titles[1] }}</th>
+        <th class="grp sep">{{ groups_titles[2] }}</th></tr>
+    <tr><th>Статья</th><th class="sep">Сумма</th><th class="sep">Сумма</th><th class="sep">Сумма</th></tr>
+  </thead>
+  <tbody>
+  {% for x in r.summary %}
+    {% if x.kind == 'header' %}<tr class="hdr"><td colspan="4">{{ x.title }}</td></tr>
+    {% else %}<tr class="{{ 'sub' if x.kind == 'sub' else '' }}"><td>{{ x.title | trim }}</td>{{ money_sep(x.open) }}{{ money_sep(x.close) }}{{ money_sep(x.diff) }}</tr>{% endif %}
+  {% endfor %}
+  </tbody>
+  <tfoot><tr class="total"><td>{{ r.total.title }}</td>{{ money_sep(r.total.open) }}{{ money_sep(r.total.close) }}{{ money_sep(r.total.diff) }}</tr></tfoot>
+</table>
+
+{{ cp_table("vendors", "Поставщики", r.vendors, r.vendors_total, "Получено товара (закупки − возвраты)", "Оплачено (нетто)") }}
+{{ cp_table("customers", "Покупатели", r.customers, r.customers_total, "Отгружено (продажи − возвраты)", "Получено оплат (нетто)") }}
+{% endif %}
+{% endblock %}

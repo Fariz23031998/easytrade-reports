@@ -51,6 +51,13 @@ def test_inventory_sub_day_cutoff():
     assert r["qty"] == 0 and r["avg_cost"] == 0 and r["markup_pct"] is None
 
 
+def test_inventory_columns_follow_price_type():
+    assert inventory.columns("Розничная цена", 1) is inventory.COLUMNS
+    cols = {k: t for k, t, _ in inventory.columns("Оптовая цена", 2)}
+    assert cols["price"] == "Оптовая цена" and "Оптовая цена" in cols["retail_sum"]
+    assert [k for k, _, _ in inventory.columns("Оптовая цена", 2)] == [k for k, _, _ in inventory.COLUMNS]
+
+
 def test_inventory_markup_and_filters():
     rows = [op(PURCHASE, 2, D1, cost=100)]
     r = inventory.good_row(rows, D1, time(23, 59, 59), price=130)

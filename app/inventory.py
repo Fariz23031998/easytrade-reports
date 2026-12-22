@@ -3,7 +3,7 @@
 Quantity and moving average cost are computed only from performed operations with
 (opr_date, opr_time) <= the cutoff (dir_good_remainders is not used). The retail price
 is the one active at the cutoff: current dir_prices value, rolled back through
-log_price_changes made after the cutoff.
+log_price_changes made after the cutoff. The price type is selectable (default 1, retail).
 """
 
 from datetime import datetime
@@ -39,15 +39,38 @@ def historical_prices(current, later_changes):
     return out
 
 
-def load_prices(database, as_of_dt):
+RETAIL = 1
+
+
+def columns(price_name=None, price_type=RETAIL):
+    """COLUMNS with the price column titled after the selected price type."""
+    if not price_name or price_type == RETAIL:
+        return COLUMNS
+    titles = {"price": price_name, "retail_sum": f"Сумма по цене «{price_name}»"}
+    return [(k, titles.get(k, t), kind) for k, t, kind in COLUMNS]
+
+
+def price_types(database):
+    """[{prct_id, prct_name}] from dir_prices_types."""
     conn = db.connect(database)
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT prc_good, prc_value FROM dir_prices WHERE prc_type = 1 AND prc_deleted = 0")
+            cur.execute("SELECT prct_id, prct_name FROM dir_prices_types ORDER BY prct_id")
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def load_prices(database, as_of_dt, price_type=RETAIL):
+    conn = db.connect(database)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT prc_good, prc_value FROM dir_prices WHERE prc_type = %s AND prc_deleted = 0",
+                        (price_type,))
             current = {r["prc_good"]: float(r["prc_value"] or 0) for r in cur.fetchall()}
             cur.execute("SELECT lpc_item, lpc_price_old FROM log_price_changes "
-                        "WHERE lpc_pricetype = 1 AND lpc_datetime > %s ORDER BY lpc_datetime ASC, lpc_id ASC",
-                        (as_of_dt,))
+                        "WHERE lpc_pricetype = %s AND lpc_datetime > %s ORDER BY lpc_datetime ASC, lpc_id ASC",
+                        (price_type, as_of_dt))
             later = [(r["lpc_item"], r["lpc_price_old"]) for r in cur.fetchall()]
     finally:
         conn.close()

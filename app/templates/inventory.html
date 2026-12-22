@@ -12,13 +12,19 @@
       {% for k, v in filters.items() %}<option value="{{ k }}" {% if k == p.stock_filter %}selected{% endif %}>{{ v }}</option>{% endfor %}
     </select>
   </label>
+  <label>Тип цены
+    <select name="price_type">
+      {% for k, v in p.price_types.items() %}<option value="{{ k }}" {% if k == p.price_type %}selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  </label>
   <label class="inline"><input type="checkbox" name="include_deleted" value="1" {% if p.include_deleted %}checked{% endif %}>
     удалённые товары</label>
   <button type="submit">Сформировать</button>
 </form>
 <p style="font-size:12px;color:#555">Количество и скользящая средняя себестоимость считаются по проведённым операциям
   с датой и временем не позже выбранных (таблица <code>dir_good_remainders</code> не используется).
-  Розничная цена — действовавшая на этот момент (текущая цена, откатанная по журналу изменений цен).</p>
+  Цена выбранного типа ({{ p.price_name }}) — действовавшая на этот момент (текущая цена, откатанная по журналу
+  изменений цен). Если для типа цены нет значений в <code>dir_prices</code>, цена и суммы будут 0.</p>
 
 {% if rows is not none %}
 <div class="kpis">
@@ -26,7 +32,7 @@
   <div class="kpi"><div class="l">Сумма себестоимости</div><div class="v">{{ kpi.cost_sum | num(0) }}</div></div>
   <div class="kpi"><div class="l">в т.ч. положительные остатки</div><div class="v">{{ kpi.pos_cost_sum | num(0) }}</div></div>
   <div class="kpi"><div class="l">Отрицательные остатки ({{ kpi.neg_count }} шт.)</div><div class="v">{{ kpi.neg_cost_sum | num(0) }}</div></div>
-  <div class="kpi"><div class="l">Сумма в рознице</div><div class="v">{{ kpi.retail_sum | num(0) }}</div></div>
+  <div class="kpi"><div class="l">{{ 'Сумма в рознице' if p.price_type == 1 else 'Сумма: ' ~ p.price_name }}</div><div class="v">{{ kpi.retail_sum | num(0) }}</div></div>
   <div class="kpi"><div class="l">Наценка</div><div class="v">{{ kpi.markup_sum | num(0) }}</div></div>
 </div>
 <div class="box">

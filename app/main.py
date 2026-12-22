@@ -221,15 +221,21 @@ def goods_params(q):
 
 def inventory_params(q):
     p = goods_params(q)
+    types = {t["prct_id"]: t["prct_name"] for t in inventory.price_types(p["database"])}
+    price_type = int_or_none(q.get("price_type")) or inventory.RETAIL
+    if price_type not in types:
+        raise HTTPException(400, f"unknown price type {price_type}")
     p.update(as_of_date=parse_date(q.get("as_of_date"), date.today()),
              as_of_time=parse_time(q.get("as_of_time"), dt_time(23, 59, 59)),
-             stock_filter=choice(q.get("stock_filter"), inventory.STOCK_FILTERS, "nonzero"))
+             stock_filter=choice(q.get("stock_filter"), inventory.STOCK_FILTERS, "nonzero"),
+             price_type=price_type, price_types=types, price_name=types[price_type])
     return p
 
 
 def inventory_run(p):
     ds = ops.get_dataset(p["database"], p["object_id"])
-    prices = inventory.load_prices(p["database"], inventory.as_of(p["as_of_date"], p["as_of_time"]))
+    prices = inventory.load_prices(p["database"], inventory.as_of(p["as_of_date"], p["as_of_time"]),
+                                   p["price_type"])
     rows, totals, kpi = inventory.calculate(ds, prices, p["as_of_date"], p["as_of_time"], p["codes"], group_set(p),
                                             p["stock_filter"], p["include_deleted"])
     return ds, rows, totals, kpi
@@ -239,7 +245,8 @@ def inventory_run(p):
 def inventory_page(request: Request):
     q = dict(request.query_params)
     p = inventory_params(q)
-    ctx = dict(p=p, columns=inventory.COLUMNS, filters=inventory.STOCK_FILTERS, rows=None, totals=None, kpi=None,
+    ctx = dict(p=p, columns=inventory.columns(p["price_name"], p["price_type"]), filters=inventory.STOCK_FILTERS,
+               rows=None, totals=None, kpi=None,
                query=request.url.query, **common(p["database"]))
     if "as_of_date" in q:
         ds, ctx["rows"], ctx["totals"], ctx["kpi"] = inventory_run(p)
@@ -258,10 +265,11 @@ def inventory_export(request: Request):
         ("Остатки на", f"{p['as_of_date']:%d.%m.%Y} {p['as_of_time']:%H:%M:%S}"), ("База", p["database"]),
         ("Объект", p["object_id"]), ("Фильтр остатков", inventory.STOCK_FILTERS[p["stock_filter"]]),
         ("Источник", "проведённые операции до даты и времени (без dir_good_remainders)"),
-        ("Себестоимость", "скользящая средняя"), ("Розничная цена", "действовавшая на дату (log_price_changes)"),
+        ("Себестоимость", "скользящая средняя"),
+        ("Тип цены", p["price_name"]), ("Цена", "действовавшая на дату (log_price_changes)"),
         ("Товаров", kpi["count"]), ("Отрицательных остатков", kpi["neg_count"]),
         ("Сформировано", datetime.now())])
-    excel.add_table(ws, inventory.COLUMNS, rows, start_row=nxt, totals=totals)
+    excel.add_table(ws, inventory.columns(p["price_name"], p["price_type"]), rows, start_row=nxt, totals=totals)
     return xlsx_response(wb, f"Остатки_{p['as_of_date']:%Y%m%d}_{p['as_of_time']:%H%M%S}.xlsx")
 
 

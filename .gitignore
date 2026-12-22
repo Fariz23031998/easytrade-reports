@@ -6,6 +6,10 @@ backups/
 exports/
 logs/
 
+# downloaded by service/install-service.ps1
+service/*.exe
+service/*.xml
+
 # python
 venv/
 .venv/
